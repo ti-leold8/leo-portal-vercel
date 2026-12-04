@@ -8007,30 +8007,115 @@ function excluirPessoa(index) {
   }
   
   const clubeAlvo = pessoa.clube || clubeSelecionado || (usuarioLogado ? usuarioLogado.clube : '');
-  
-  const dataDesligamento = prompt('Informe a data de desligamento (DD/MM/AAAA):');
-  
-  if (!dataDesligamento) {
-    console.log('❌ Exclusão cancelada - data não informada');
-    return;
-  }
-  
-  const regexData = /^\d{2}\/\d{2}\/\d{4}$/;
-  if (!regexData.test(dataDesligamento)) {
-    alert('Por favor, informe a data no formato DD/MM/AAAA');
-    return;
-  }
-  
-  if (!confirm('Tem certeza que deseja marcar ' + pessoa.nome + ' como inativo?\n\nData de desligamento: ' + dataDesligamento)) {
-    return;
-  }
-  
+
+  abrirModalDesligamentoPessoa(pessoa, function(dataDesligamento, motivoDesligamento) {
+    processarDesligamentoPessoa(pessoa, clubeAlvo, dataDesligamento, motivoDesligamento);
+  });
+}
+
+// Tamanho mínimo do motivo de desligamento (exigência do DM: todo desligamento precisa ser justificado)
+const MOTIVO_DESLIGAMENTO_MIN_CHARS = 10;
+
+function __escapeHtmlDeslig(valor) {
+  return String(valor == null ? '' : valor)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/**
+ * Modal de desligamento: data + motivo, ambos obrigatórios.
+ * O botão Confirmar só fica habilitado quando os dois campos são válidos.
+ */
+function abrirModalDesligamentoPessoa(pessoa, onConfirmar) {
+  const anterior = document.getElementById('modal-desligamento-pessoa');
+  if (anterior) anterior.remove();
+
+  const hoje = new Date();
+  const hojeISO = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0') + '-' + String(hoje.getDate()).padStart(2, '0');
+
+  const html = `
+    <div id="modal-desligamento-pessoa" class="modal-overlay" style="display:flex;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:10000;align-items:center;justify-content:center;">
+      <div style="background:#fff;border-radius:12px;padding:24px;max-width:520px;width:92%;max-height:90vh;overflow-y:auto;box-shadow:0 4px 20px rgba(0,0,0,0.15);">
+        <div style="font-weight:700;font-size:18px;color:#051C2C;margin-bottom:4px;">Desligar associado</div>
+        <p style="margin:0 0 18px;color:#495057;font-size:14px;">${__escapeHtmlDeslig(pessoa.nome)}${pessoa.clube ? ` <span style="color:#6c757d;">(${__escapeHtmlDeslig(pessoa.clube)})</span>` : ''}</p>
+
+        <label for="desligamento-data" style="display:block;font-weight:600;margin-bottom:6px;">Data de desligamento <span style="color:#dc3545;">*</span></label>
+        <input type="date" id="desligamento-data" value="${hojeISO}" style="width:100%;padding:10px 12px;border:1px solid #dee2e6;border-radius:8px;font-size:14px;margin-bottom:16px;box-sizing:border-box;">
+
+        <label for="desligamento-motivo" style="display:block;font-weight:600;margin-bottom:6px;">Motivo do desligamento <span style="color:#dc3545;">*</span></label>
+        <textarea id="desligamento-motivo" rows="4" maxlength="1000" placeholder="Descreva o motivo do desligamento (obrigatório - exigência do Distrito Múltiplo)" style="width:100%;padding:10px 12px;border:1px solid #dee2e6;border-radius:8px;font-size:14px;font-family:inherit;resize:vertical;box-sizing:border-box;"></textarea>
+        <div id="desligamento-motivo-ajuda" style="font-size:12px;color:#6c757d;margin:4px 0 18px;">Mínimo de ${MOTIVO_DESLIGAMENTO_MIN_CHARS} caracteres.</div>
+
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+          <button type="button" class="btn btn-secondary" id="btn-cancelar-desligamento">Cancelar</button>
+          <button type="button" class="btn btn-danger" id="btn-confirmar-desligamento" disabled style="background:#dc3545;border-color:#dc3545;color:#fff;opacity:0.45;cursor:not-allowed;">Confirmar desligamento</button>
+        </div>
+      </div>
+    </div>`;
+
+  document.body.insertAdjacentHTML('beforeend', html);
+  try { document.documentElement.style.overflow = 'hidden'; } catch (e) {}
+  try { document.body.style.overflow = 'hidden'; } catch (e) {}
+  if (typeof __rtmaSetModalOpen === 'function') __rtmaSetModalOpen(true);
+
+  const modal = document.getElementById('modal-desligamento-pessoa');
+  const inputData = document.getElementById('desligamento-data');
+  const inputMotivo = document.getElementById('desligamento-motivo');
+  const ajuda = document.getElementById('desligamento-motivo-ajuda');
+  const btnConfirmar = document.getElementById('btn-confirmar-desligamento');
+
+  const fechar = function() {
+    modal.remove();
+    try { document.documentElement.style.overflow = ''; } catch (e) {}
+    try { document.body.style.overflow = ''; } catch (e) {}
+    if (typeof __rtmaSetModalOpen === 'function') __rtmaSetModalOpen(false);
+  };
+
+  const validar = function() {
+    const motivo = inputMotivo.value.trim();
+    const ok = !!inputData.value && motivo.length >= MOTIVO_DESLIGAMENTO_MIN_CHARS;
+    btnConfirmar.disabled = !ok;
+    btnConfirmar.style.opacity = ok ? '1' : '0.45';
+    btnConfirmar.style.cursor = ok ? 'pointer' : 'not-allowed';
+    const faltam = MOTIVO_DESLIGAMENTO_MIN_CHARS - motivo.length;
+    ajuda.textContent = faltam > 0 ? `Mínimo de ${MOTIVO_DESLIGAMENTO_MIN_CHARS} caracteres (faltam ${faltam}).` : `${motivo.length}/1000 caracteres.`;
+    ajuda.style.color = faltam > 0 ? '#6c757d' : '#198754';
+    return ok;
+  };
+
+  inputData.addEventListener('input', validar);
+  inputData.addEventListener('change', validar);
+  inputMotivo.addEventListener('input', validar);
+  document.getElementById('btn-cancelar-desligamento').addEventListener('click', fechar);
+  modal.addEventListener('click', function(event) {
+    if (event.target === modal) fechar();
+  });
+
+  btnConfirmar.addEventListener('click', function() {
+    if (!validar()) {
+      alert('Informe a data e o motivo do desligamento (mínimo de ' + MOTIVO_DESLIGAMENTO_MIN_CHARS + ' caracteres).');
+      return;
+    }
+    const partes = inputData.value.split('-'); // YYYY-MM-DD
+    const dataBR = partes[2] + '/' + partes[1] + '/' + partes[0];
+    const motivo = inputMotivo.value.trim();
+    if (!confirm('Tem certeza que deseja marcar ' + pessoa.nome + ' como inativo?\n\nData de desligamento: ' + dataBR + '\nMotivo: ' + motivo)) {
+      return;
+    }
+    fechar();
+    onConfirmar(dataBR, motivo);
+  });
+
+  setTimeout(function() { inputMotivo.focus(); }, 100);
+}
+
+function processarDesligamentoPessoa(pessoa, clubeAlvo, dataDesligamento, motivoDesligamento) {
   mostrarMensagem('dashboardMessage', 'Processando desligamento...', 'info');
-  
+
   google.script.run
     .withSuccessHandler(function(resultado) {
       if (resultado.requerAprovacao) {
-        abrirModalJustificativaAlteracaoRTMA('exclusao', 'pessoa', clubeAlvo, pessoa.id, pessoa, { dataDesligamento: dataDesligamento }, function(resposta) {
+        abrirModalJustificativaAlteracaoRTMA('exclusao', 'pessoa', clubeAlvo, pessoa.id, pessoa, { dataDesligamento: dataDesligamento, motivoDesligamento: motivoDesligamento }, function(resposta) {
           if (resposta.confirmado) {
             mostrarMensagem('dashboardMessage', resultado.mensagem || 'Solicitação enviada para aprovação da Secretaria Distrital.', 'info');
             pessoasCarregadas = false;
@@ -8051,7 +8136,7 @@ function excluirPessoa(index) {
       console.error('❌ Erro ao processar desligamento:', erro);
       alert('Erro ao processar desligamento. Tente novamente.');
     })
-    .desligarPessoaComVerificacao(clubeAlvo, pessoa.id, dataDesligamento, usuarioLogado.email || 'sistema@leold8.org.br', '');
+    .desligarPessoaComVerificacao(clubeAlvo, pessoa.id, dataDesligamento, usuarioLogado.email || 'sistema@leold8.org.br', '', motivoDesligamento);
 }
 
 function abrirModalTransferirPessoa(index) {
@@ -8864,6 +8949,7 @@ function confirmarJustificativaAlteracaoRTMA(tipoAlteracao, tipoItem, clube, ite
       .editarPessoaComVerificacao(clube, itemId, dados.dadosAtualizados, usuarioEmail, justificativa);
   } else if (tipoAlteracao === 'exclusao') {
     const dataDesligamento = dados.dadosAtualizados ? dados.dadosAtualizados.dataDesligamento : null;
+    const motivoDesligamento = dados.dadosAtualizados ? (dados.dadosAtualizados.motivoDesligamento || '') : '';
     google.script.run
       .withSuccessHandler(function(resultado) {
         resetarFlag();
@@ -8881,7 +8967,7 @@ function confirmarJustificativaAlteracaoRTMA(tipoAlteracao, tipoItem, clube, ite
         fecharModalJustificativaAlteracaoRTMA();
         mostrarMensagem('dashboardMessage', 'Erro ao enviar solicitação: ' + erro.message, 'error');
       })
-      .desligarPessoaComVerificacao(clube, itemId, dataDesligamento, usuarioEmail, justificativa);
+      .desligarPessoaComVerificacao(clube, itemId, dataDesligamento, usuarioEmail, justificativa, motivoDesligamento);
   }
 }
 
